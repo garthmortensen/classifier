@@ -1,28 +1,6 @@
-import os
 import pandas as pd
-import yaml
 from sqlalchemy import create_engine, inspect, text
-from datetime import datetime
-import hashlib
-
-# Load config
-def load_config():
-    config = {}
-    # Load main config
-    if os.path.exists("config/config.yaml"):
-        with open("config/config.yaml", "r") as f:
-            config.update(yaml.safe_load(f))
-    
-    # Load dataops config
-    if os.path.exists("config/dataops.yaml"):
-        with open("config/dataops.yaml", "r") as f:
-            dataops_config = yaml.safe_load(f)
-            if dataops_config:
-                config.update(dataops_config)
-                
-    return config
-
-CONFIG = load_config()
+from tools.clerk import CONFIG, save_dataframe_to_csv, log_analysis
 
 def get_db_engine():
     """Creates a SQLAlchemy engine based on config.yaml."""
@@ -33,39 +11,6 @@ def get_db_engine():
     # Construct connection string for PostgreSQL
     url = f"postgresql+psycopg2://{db_config['username']}:{db_config['password']}@{db_config['host']}:{db_config['port']}/{db_config['database']}"
     return create_engine(url)
-
-def _calculate_file_hash(file_path: str) -> str:
-    """Calculates a hash of a file's content."""
-    h = hashlib.sha256()
-    with open(file_path, 'rb') as f:
-        while chunk := f.read(8192):
-            h.update(chunk)
-    return h.hexdigest()[:8]
-
-def _save_dataset(df: pd.DataFrame, prefix: str) -> str:
-    """Saves DataFrame to CSV with content hash in filename."""
-    # Save to temp location first
-    temp_path = _generate_filename(f"{prefix}_temp")
-    df.to_csv(temp_path, index=False)
-    
-    # Calculate hash from file
-    content_hash = _calculate_file_hash(temp_path)
-    
-    # Rename to final
-    final_path = _generate_filename(prefix, content_hash=content_hash)
-    os.rename(temp_path, final_path)
-    return final_path
-
-def _generate_filename(prefix: str, content_hash: str = None, ext: str = "csv") -> str:
-    """Generates a timestamped filename in the output directory."""
-    root_dir = CONFIG.get("output", {}).get("root_dir", "output")
-    output_dir = os.path.join(root_dir, "dataops")
-    os.makedirs(output_dir, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    
-    if content_hash:
-        return os.path.join(output_dir, f"{timestamp}_{content_hash}_{prefix}.{ext}")
-    return os.path.join(output_dir, f"{timestamp}_{prefix}.{ext}")
 
 def execute_sql(query: str) -> str:
     """
@@ -84,7 +29,7 @@ def execute_sql(query: str) -> str:
         
         df = pd.read_sql(query, conn)
     
-    return _save_dataset(df, "query_result")
+    return save_dataframe_to_csv(df, "query_result")
 
 def get_table_schema(table_name: str) -> dict:
     """
@@ -145,7 +90,7 @@ def join_datasets(left_path: str, right_path: str, on: list, how: str = "inner")
     
     merged_df = pd.merge(df_left, df_right, on=on, how=how)
     
-    return _save_dataset(merged_df, "joined_data")
+    return save_dataframe_to_csv(merged_df, "joined_data")
 
 def create_derived_feature(file_path: str, expression: str, new_col_name: str) -> str:
     """
@@ -165,7 +110,7 @@ def create_derived_feature(file_path: str, expression: str, new_col_name: str) -
     except Exception as e:
         raise ValueError(f"Failed to evaluate expression '{expression}': {e}")
         
-    return _save_dataset(df, "derived_feature")
+    return save_dataframe_to_csv(df, "derived_feature")
 
 def aggregate_dataset(file_path: str, group_by: list, aggregations: dict) -> str:
     """
@@ -182,7 +127,7 @@ def aggregate_dataset(file_path: str, group_by: list, aggregations: dict) -> str
     df = pd.read_csv(file_path)
     agg_df = df.groupby(group_by).agg(aggregations).reset_index()
     
-    return _save_dataset(agg_df, "aggregated_data")
+    return save_dataframe_to_csv(agg_df, "aggregated_data")
 
 def extract_date_features(file_path: str, date_col: str, features: list = ["year", "month", "day", "weekday"]) -> str:
     """
@@ -209,7 +154,7 @@ def extract_date_features(file_path: str, date_col: str, features: list = ["year
         elif feature == "weekday":
             df[f"{date_col}_weekday"] = df[date_col].dt.weekday
             
-    return _save_dataset(df, "date_features")
+    return save_dataframe_to_csv(df, "date_features")
 
 def bin_numeric_feature(file_path: str, col_name: str, bins: int = 10, labels: list = None) -> str:
     """
@@ -228,29 +173,4 @@ def bin_numeric_feature(file_path: str, col_name: str, bins: int = 10, labels: l
     new_col = f"{col_name}_bin"
     df[new_col] = pd.cut(df[col_name], bins=bins, labels=labels)
     
-    return _save_dataset(df, "binned_feature")
-
-def log_analysis(hypothesis: str, finding: str, artifacts: list = None):
-    """
-    Logs an analysis entry to TODO/dataops.md.
-
-    Args:
-        hypothesis: The hypothesis being tested.
-        finding: The conclusion or observation derived from the data.
-        artifacts: List of file paths (CSVs, charts) generated during the analysis.
-    """
-    log_file = "TODO/dataops.md"
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    
-    entry = f"\n### Analysis Entry: {timestamp}\n"
-    entry += f"**Hypothesis:** {hypothesis}\n\n"
-    entry += f"**Finding:** {finding}\n\n"
-    if artifacts:
-        entry += "**Artifacts:**\n"
-        for artifact in artifacts:
-            entry += f"- `{artifact}`\n"
-    entry += "---\n"
-    
-    with open(log_file, "a") as f:
-        f.write(entry)
-    return "Analysis logged successfully."
+    return save_dataframe_to_csv(df, "binned_feature")
