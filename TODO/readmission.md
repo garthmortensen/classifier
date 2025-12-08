@@ -22,18 +22,18 @@ Inspired by scientific method, this architecture emphasizes rigorous observation
         *   Conduct rigorous backtests to validate predictive power.
         *   **Tools:** Model fitting, cross-validation.
 
-3.  **Reporting Agent (`Analyst`) - *The Interpreter***
+3.  **Reporting Agent (`VizOps`) - *The Interpreter***
     *   **Role:** Analysis & Inductive Reasoning.
     *   **Responsibilities:**
         *   Interpret experimental results.
         *   Visualize patterns (ROC, Lift Charts).
         *   Draft the initial findings report.
-        *   **Tools:** `matplotlib`, `plotly`.
+        *   **Tools:** `altair`.
 
 4.  **Peer Review Agent (`Reviewer`) - *The Skeptic***
     *   **Role:** Peer Review & Falsification.
     *   **Responsibilities:**
-        *   Critique the Analyst's findings for logical fallacies, overfitting, or data leakage.
+        *   Critique the VizOps's findings for logical fallacies, overfitting, or data leakage.
         *   Reject results that lack statistical significance.
         *   Approve the final "Scientific Truth".
         *   **Tools:** Statistical tests, logic validation.
@@ -42,34 +42,34 @@ Inspired by scientific method, this architecture emphasizes rigorous observation
 
 ```mermaid
 sequenceDiagram
-    participant M as Manager
+    participant O as Orchestrator
     participant D as DataOps (Observer)
     participant E as MLOps (Experimenter)
-    participant A as Analyst (Interpreter)
+    participant V as VizOps (Interpreter)
     participant R as Reviewer (Skeptic)
 
-    Note over M, R: Phase 1: Observation & Hypothesis
-    M->>D: Request Data & Feature Hypotheses
+    Note over O, R: Phase 1: Observation & Hypothesis
+    O->>D: Request Data & Feature Hypotheses
     D->>D: Extract SQL & Engineer Features
-    D-->>M: Return Dataset
+    D-->>O: Return Dataset
 
-    Note over M, R: Phase 2: Experimentation
-    M->>E: Train Model & Run Backtest
+    Note over O, R: Phase 2: Experimentation
+    O->>E: Train Model & Run Backtest
     E->>E: Train XGBoost -> Validate
-    E-->>M: Return Metrics (AUC, F1)
+    E-->>O: Return Metrics (AUC, F1)
 
-    Note over M, R: Phase 3: Analysis
-    M->>A: Request Analysis of Results
-    A->>A: Generate Plots & Draft Report
-    A-->>M: Return Draft Markdown
+    Note over O, R: Phase 3: Analysis
+    O->>V: Request Analysis of Results
+    V->>V: Generate Plots & Draft Report
+    V-->>O: Return Draft Markdown
 
-    Note over M, R: Phase 4: Peer Review
-    M->>R: Submit Draft for Review
+    Note over O, R: Phase 4: Peer Review
+    O->>R: Submit Draft for Review
     alt Findings Valid
-        R-->>M: Approve (Publish)
+        R-->>O: Approve (Publish)
     else Flaws Detected
-        R-->>M: Reject (Cite specific fallacies)
-        M->>D: Request New Features (Restart)
+        R-->>O: Reject (Cite specific fallacies)
+        O->>D: Request New Features (Restart)
     end
 ```
 
@@ -101,13 +101,13 @@ To build a robust system, we strictly separate deterministic execution from prob
 
 ## Implementation Details
 
-### OpenAI Iterative Process & Structured Output
+### Iterative Refinement
 *   **Structured Output:** All inter-agent communication will use Pydantic models to enforce strict data contracts (JSON Schema).
-*   **Iterative Refinement:** The `Reviewer` acts as a gatekeeper. If the `Reviewer` rejects the findings (e.g., "Potential target leakage detected"), the Manager loops back to `DataOps` to refine the hypothesis.
+*   **Iterative Refinement:** The `Reviewer` acts as a gatekeeper. If the `Reviewer` rejects the findings (e.g., "Potential target leakage detected"), the Orchestrator loops back to `DataOps` to refine the hypothesis.
 
 ### Tooling Strategy
 *   **`@function_tool` Decorator:** Standardized decorator to expose Python functions as tools.
-*   **Orchestration:** A main "Manager" agent coordinates the scientific workflow.
+*   **Orchestration:** A main "Orchestrator" agent coordinates the scientific workflow.
 
 ### LangChain Integration
 LangChain (specifically **LangGraph**) is utilized to manage the complex state and control flow between agents.
@@ -148,13 +148,13 @@ flowchart TD
     
     MLOps --> CheckMetric{Metric > Threshold?}
     CheckMetric -- No --> DataOps
-    CheckMetric -- Yes --> Analyst
+    CheckMetric -- Yes --> VizOps
     
     subgraph Analysis
-    Analyst[Analyst: Visualize & Report]
+    VizOps[VizOps: Visualize & Report]
     end
     
-    Analyst --> Reviewer
+    VizOps --> Reviewer
     
     subgraph PeerReview
     Reviewer[Reviewer: Audit Findings]
@@ -168,7 +168,7 @@ flowchart TD
 1.  **Observation (`DataOps`):** The system observes raw historical data to identify potential patterns.
 2.  **Hypothesis (`DataOps`):** Features are generated as specific hypotheses (e.g., "Patients with >3 comorbidities are higher risk").
 3.  **Experiment (`MLOps`):** The model is trained and backtested. This is the "crucial instance" to test the hypothesis.
-4.  **Analysis (`Analyst`):** Results are synthesized into a coherent narrative supported by visual evidence.
+4.  **Analysis (`VizOps`):** Results are synthesized into a coherent narrative supported by visual evidence.
 5.  **Peer Review (`Reviewer`):** The findings are subjected to rigorous scrutiny. Only robust, reproducible results are published.
 
 ## Agent Tool Inventory
@@ -188,7 +188,7 @@ Each agent has access to a strict set of deterministic tools.
 *   `run_backtest(model_path: str, test_path: str) -> dict`: Generates predictions and returns a dictionary of metrics (AUC, F1, Precision, Recall).
 *   `optimize_hyperparameters(train_path: str, target: str, n_trials: int) -> dict`: Runs an Optuna study and returns the best parameters.
 
-### 3. Analyst Tools
+### 3. VizOps Tools
 *   `plot_roc_curve(model_path: str, test_path: str, output_dir: str) -> str`: Generates a ROC curve image and returns the path.
 *   `plot_confusion_matrix(model_path: str, test_path: str, output_dir: str) -> str`: Generates a confusion matrix image.
 *   `plot_feature_importance(model_path: str, output_dir: str) -> str`: Generates a feature importance bar chart.
@@ -233,9 +233,9 @@ Each agent has access to a strict set of deterministic tools.
 1. Define Pydantic schemas for tool I/O (datasets, models, metrics, plots).
 2. Implement target construction and feature windowing as deterministic tools with unit tests.
 3. Enforce patient-level and time-aware splits; add leakage checks for shared IDs across splits.
-4. Add calibration and decision-curve analysis to Analyst tools; define business thresholds.
+4. Add calibration and decision-curve analysis to VizOps tools; define business thresholds.
 5. Specify audit policy (PII redaction, artifact retention).
-6. Add failure handling and retries in Manager orchestration; log tool exceptions.
+6. 6. Add failure handling and retries in Orchestrator orchestration; log tool exceptions.
 7. Pin environments (Python, libs), record git commit and data hash in every artifact.
 
 ## Additions to Implementation Details
@@ -255,7 +255,7 @@ Each agent has access to a strict set of deterministic tools.
 ## Compliance & Corrective Iteration
 
 ### Plan Adherence Monitoring
-- Condition: If any agent (DataOps, MLOps, Analyst, Reviewer) disregards the documented plan (tool contracts, split policy, audit rules, logging policy), the system must:
+- Condition: If any agent (DataOps, MLOps, VizOps, Reviewer) disregards the documented plan (tool contracts, split policy, audit rules, logging policy), the system must:
   1. Log an ERROR with:
      - `agent`, `step_id`, `rule_violated`, `context`, `proposed_fix`
      - Persist to rotating `.log` per the Logging config.
@@ -269,13 +269,13 @@ Each agent has access to a strict set of deterministic tools.
   - Logging policy (progress bars to console, all else to `.log`).
   - Schema contracts (Pydantic models) validated.
 - Outcome:
-  - If any check fails, Manager triggers a corrective iteration:
+  - If any check fails, Orchestrator triggers a corrective iteration:
     - Roll back the step.
     - Re-run with compliant parameters.
     - Append an audit entry: `corrective_iteration=true`, include diffs of settings used.
 
 ### Orchestration Notes
-- Manager enforces the loop:
+- Orchestrator enforces the loop:
   - On ERROR, call Reviewer to validate the rule violation.
   - If confirmed, update state with corrective notes and re-dispatch to the originating agent.
 - Logs:
@@ -314,7 +314,7 @@ Each agent has access to a strict set of deterministic tools.
 - Each artifact includes timestamp, git commit, data hash; logs use the same step id.
 
 ### Integration Notes
-- Manager loads `config.yaml` at start; passes relevant subsections to agents.
+- Orchestrator loads `config.yaml` at start; passes relevant subsections to agents.
 - Agents initialize logging handlers:
   - Console handler filtered to progress events.
   - Rotating file handler for full logs.
